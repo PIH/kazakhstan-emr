@@ -37,24 +37,61 @@ New to these tools? [Getting to know the tools](https://github.com/PIH/openmrs-c
 | `/openmrs/data` | OpenMRS's application data directory (search index, complex obs, caches; the modules are in the image), with `/home/bahmni` (documents, patient images, uploads, report outputs) as `/openmrs/data/bahmni` |
 | `TZ` | The container's time zone |
 
-The instance's env needs, besides the usual settings (lines starting `OMRS_` reach the container):
+Its settings, beyond the `openmrs` and `openmrs-db` services' usual ones, by env file in the instance's
+directory. This image's own are runtime properties (`OMRS_EXTRA_bahmni_*`), the form Puppet's
+`runtime_properties` writes and `pihx create` takes from your shell:
 
 ```bash
-OPENMRS_DB_USER='openmrs-user'
-# The reports' own database
+# instance.env. UTC+5. Not Asia/Almaty: the image's CentOS 6 time zone data predates Kazakhstan's 2024 move
+# to UTC+5, so it would give +06
+TZ='Etc/GMT-5'
+
+# openmrs-db.env
+# The reports' own database, and its account
 OPENMRS_DB_ACCOUNT_REPORTS_USER='reports-user'
 OPENMRS_DB_ACCOUNT_REPORTS_PASSWORD='<password>'
 OPENMRS_DB_ACCOUNT_REPORTS_GRANTS='ALL ON bahmni_reports.*'
 OPENMRS_DB_ACCOUNT_REPORTS_DATABASES='bahmni_reports'
-OMRS_REPORTS_DB_PASSWORD='<the same password>'
+# The reports' database goes into the nightly backup's dump with openmrs (see Backups)
+OPENMRS_DB_BACKUP_EXTRA_DATABASES='bahmni_reports'
+
+# openmrs.env
+OPENMRS_IMAGE_NAME='partnersinhealth/kazakhstan-emr'
+OPENMRS_MEMORY_LIMIT='6g'
+OMRS_EXTRA_bahmni_reports_db_password='<the reports account's password, as above>'
 # The OpenMRS user the reports log in as (reports-user), with its password in the database
-OMRS_REPORTS_OPENMRS_PASSWORD='<password>'
-TZ='Etc/GMT-5'
+OMRS_EXTRA_bahmni_reports_openmrs_password='<password>'
+# Optional: the users, if not reports-user
+# OMRS_EXTRA_bahmni_reports_db_user='reports-user'
+# OMRS_EXTRA_bahmni_reports_openmrs_user='reports-user'
 # Optional: the nightly endTB exports run as on the server (stemTB at 02:30, everything at 23:30); this turns them off
-# OMRS_BATCH_EXPORTS='false'
+# OMRS_EXTRA_bahmni_batch_exports='false'
 # Optional: Apache's access log in the container's log (off: every page load is dozens of requests)
-# OMRS_APACHE_ACCESS_LOG='true'
+# OMRS_EXTRA_bahmni_apache_access_log='true'
+# The nightly backup's excludes (see Backups)
+OPENMRS_DATA_BACKUP_EXCLUDES='bahmni_config bahmnicore.properties obscalculator ordertemplates encounterModifier patientMatchingAlgorithm elisFeedInterceptor bahmni/.OpenMRS/openmrs-runtime.properties bahmni/.OpenMRS/bahmnicore.properties bahmni/.OpenMRS/modules bahmni/.bahmni-reports/bahmni-reports.properties lucene'
 ```
+
+With Puppet, these settings are `service::openmrs`'s `runtime_properties` keys, which it writes as
+`OMRS_EXTRA_<key with . as _>`. A key that's misspelled is written under another name, which the image
+ignores, leaving the default, so use exactly these:
+
+| `runtime_properties` key | Env | Default |
+| --- | --- | --- |
+| `bahmni.reports.db.password` | `OMRS_EXTRA_bahmni_reports_db_password` | none: required |
+| `bahmni.reports.db.user` | `OMRS_EXTRA_bahmni_reports_db_user` | `reports-user` |
+| `bahmni.reports.openmrs.password` | `OMRS_EXTRA_bahmni_reports_openmrs_password` | none: required |
+| `bahmni.reports.openmrs.user` | `OMRS_EXTRA_bahmni_reports_openmrs_user` | `reports-user` |
+| `bahmni.batch.exports` | `OMRS_EXTRA_bahmni_batch_exports` | `true` |
+| `bahmni.apache.access.log` | `OMRS_EXTRA_bahmni_apache_access_log` | `false` |
+
+The image uses no PIH config (`OPENMRS_PIH_CONFIG` stays empty) and ignores the `openmrs` service's other
+OpenMRS settings (`OMRS_EXTRA_*` runtime properties other than its own, `OMRS_JAVA_SERVER_OPTS`,
+`OMRS_TRUSTED_PROXIES`, `create_tables`). The database user is whatever `openmrs-db.env` says
+(`OPENMRS_DB_USER`, default `openmrs`): the entrypoint writes it into every config file.
+
+In production, Puppet writes these files: mirebalais-puppet's `kazakhstan` instance on `kz-his-appclstr`
+(`manifests/site.pp`).
 
 At each start the entrypoint runs the reports' migrations (as their package's install did), which
 creates the `bahmni_reports` tables in a new database. If the search index is empty (a new volume or a
@@ -71,17 +108,39 @@ mvn package -Ddocker.skip                # only target/distro/web, the Docker bu
 The SDK's `build-distro` puts the war and the omods (`../openmrs-distro.properties`) in `target/distro/web`;
 Maven adds the endTB module, the Bahmni packages, the frontend and batch export builds and the JRE (each
 download checked against its SHA-256), this directory (its Dockerfile replacing the SDK's) and `../config`,
-then builds the image from there. CI (`../.github/workflows/build.yml`) builds pull requests, and pushes `main`'s image to Docker Hub as
-`partnersinhealth/kazakhstan-emr` (with openmrs-contrib-distro-tools' `build-and-push-docker` action).
+then builds the image from there.
+
+## CI and releases
+
+CI uses openmrs-contrib-distro-tools' shared workflows, as the other distros do
+([CI workflows](https://github.com/PIH/openmrs-contrib-distro-tools/blob/main/docs/ci-workflows.md)).
+Pull requests build the image. Each push to `main` deploys the pom to PIH's JFrog repository and pushes
+the image to Docker Hub as `partnersinhealth/kazakhstan-emr`, tagged `latest` and with the pom's
+version (`-SNAPSHOT`), for amd64 only (CentOS 6 with an x64 JRE). In GitHub Actions (`CI` set) the
+`ci` profile skips Maven's own image build, since the shared action builds and pushes it.
+
+A release is the `Release new version` workflow, run by hand: it releases the pom's version (e.g.
+`1.0.0`, tagged in git), pushes that image tag, and moves `main` to the next `-SNAPSHOT`. Production
+runs a released tag, pinned in Puppet; `latest` changes with every merge.
 
 ## Moving the server's data
 
-The database: the server's `openmrs` dump, without its `DEFINER` clauses (the dump's procedures name
-`openmrs-user@localhost`, which the instance doesn't have):
+The databases: the server's `openmrs` and `bahmni_reports` (the reports' queue, the "My Reports" list)
+in one dump, taken on the server:
+
+```bash
+mysqldump -u root -p --single-transaction --routines --triggers --databases openmrs bahmni_reports \
+  | gzip > db-openmrs.sql.gz
+```
+
+then without its `DEFINER` clauses (the dump's procedures name `openmrs-user@localhost`, which the instance
+doesn't have):
 
 ```bash
 openmrs-utils strip-mysqldump-definers --path=db-openmrs.sql.gz --output=db-openmrs.nodefiners.sql.gz
 ```
+
+The dump's `CREATE DATABASE` and `USE` lines put each database back.
 
 `/home/bahmni` (documents, patient images, uploads, report outputs, exports) goes into the
 `openmrs-data` volume as `bahmni/`. On the server, archive it inside an `openmrs-data/` directory
@@ -110,26 +169,27 @@ replaces it with a link to the image's.
 Nothing else: OpenMRS's application data directory on the server (`/opt/openmrs`) held no data apart from its
 search index (no `complex_obs` or `hl7_archives`), which OpenMRS rebuilds on the first start.
 
-## Backing up an instance
+## Backups
 
-`openmrs-utils backup-openmrs-data-directory`, leaving out the links the entrypoint puts in
-`/openmrs/data` to the image's config (it refuses links pointing outside the volume, and recreates
-these on every start), with the instance stopped:
+The instance's `backups` service (openmrs-contrib-distro-tools
+[Backups](https://github.com/PIH/openmrs-contrib-distro-tools/blob/main/docs/backups.md)) backs it up
+nightly with it running: the `openmrs` and `bahmni_reports` databases in one dump
+(`OPENMRS_DB_BACKUP_EXTRA_DATABASES='bahmni_reports'`) and the `openmrs-data` volume, without
+`OPENMRS_DATA_BACKUP_EXCLUDES` (above):
 
-```bash
-openmrs-docker <instance> stop
-openmrs-utils backup-openmrs-data-directory --volume=<instance>_openmrs-data \
-  --output=openmrs-data.tar.gz --exclude-distribution-artifacts \
-  --exclude=bahmni_config --exclude=bahmnicore.properties \
-  --exclude=obscalculator --exclude=ordertemplates --exclude=encounterModifier \
-  --exclude=patientMatchingAlgorithm --exclude=elisFeedInterceptor \
-  --exclude=bahmni/.OpenMRS/openmrs-runtime.properties \
-  --exclude=bahmni/.OpenMRS/bahmnicore.properties --exclude=bahmni/.OpenMRS/modules \
-  --exclude=bahmni/.bahmni-reports/bahmni-reports.properties
-openmrs-docker <instance> start
-```
+- the links the entrypoint puts in `/openmrs/data` to the image's config, which it recreates on every
+  start (a backup refuses links pointing outside the volume): `bahmni_config`, `bahmnicore.properties`,
+  `obscalculator`, `ordertemplates`, `encounterModifier`, `patientMatchingAlgorithm`,
+  `elisFeedInterceptor`, `bahmni/.OpenMRS/openmrs-runtime.properties`,
+  `bahmni/.OpenMRS/bahmnicore.properties`, `bahmni/.OpenMRS/modules`,
+  `bahmni/.bahmni-reports/bahmni-reports.properties`;
+- `lucene`, the search index, which OpenMRS writes while the backup runs, and which the entrypoint
+  has rebuilt when it's empty.
 
-It restores like the server's archive (an `openmrs.tar.gz` entry in the `initialize --from` directory).
+A backup run restores with `initialize --from`, as the server's data does. After the first restore of
+the server's data, run `pihx <instance> backup` and check it succeeds: any other link in the server's
+`/home/bahmni` that points outside the volume fails every backup, until it's added to the excludes or
+replaced with what it points to.
 
 ## Local copies
 
@@ -147,7 +207,7 @@ SELECT ROW_COUNT() AS lockout_rows_cleared, (SELECT COUNT(*) FROM users WHERE us
 ## Logs
 
 Everything is in the container's log (`openmrs-docker <instance> logs openmrs`), from the start of OpenMRS's
-start-up. Apache writes its error log there itself, and its access log only with `OMRS_APACHE_ACCESS_LOG=true`
+start-up. Apache writes its error log there itself, and its access log only with `OMRS_EXTRA_bahmni_apache_access_log=true`
 (the proxy in front sees every request); the server piped both to `rotatelogs`, which never removed old files. OpenMRS, the reports and the batch exports run as
 `bahmni` and log to files, as on the server (`/opt/openmrs/log`, `/opt/bahmni-reports/log`,
 `/opt/bahmni-batch/log`), which the entrypoint shows in the container's log as they're written. They're
@@ -171,5 +231,5 @@ lists, so the page lists every zip there is. On the server the zips accumulated 
 ## Not in the image
 
 The server's other cron jobs: three reboots a day "to free up memory", nightly database backups to
-`/home/bahmni/backups`, a nightly Apache restart, and its certificate renewal. TLS and backups are the
-instance host's.
+`/home/bahmni/backups`, a nightly Apache restart, and its certificate renewal. TLS is the proxy's in
+front of the instance, and backups the instance's `backups` service ([Backups](#backups)).

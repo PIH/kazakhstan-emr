@@ -103,7 +103,7 @@ RUN ln -sfn /opt/bahmni-implementer-interface/etc/implementer_interface /var/www
  && cp -f /opt/bahmni-implementer-interface/etc/implementer_interface_ssl.conf /etc/httpd/conf.d/
 
 # bahmni-endtb-batch, endTB's exports: as its package installs it. The server's schedule for it is
-# system/var/spool/cron/bahmni; entrypoint.sh removes it when OMRS_BATCH_EXPORTS=false.
+# system/var/spool/cron/bahmni; entrypoint.sh removes it when OMRS_EXTRA_bahmni_batch_exports=false.
 COPY --chown=bahmni:bahmni downloads/bahmni-batch-*.jar /opt/bahmni-batch/libs/
 RUN mkdir -p /opt/bahmni-batch/conf /opt/bahmni-batch/log /home/bahmni/endtb_export \
  && ln -s /usr/java/default/bin/java /usr/bin/java \

@@ -4,33 +4,36 @@
 # reports, once OpenMRS is up Apache on 8080, and cron. The services' log files go to the container's
 # log as they're written. Exits if OpenMRS or the reports stop.
 #
-# Env (the openmrs service passes the instance's OMRS_* lines):
-#   OMRS_CONFIG_CONNECTION_SERVER/_DATABASE/_USERNAME/_PASSWORD  the openmrs database (set by openmrs.yaml)
-#   OMRS_REPORTS_DB_PASSWORD       the reports' own database (bahmni_reports), user OMRS_REPORTS_DB_USER
-#                                  (default reports-user): an OPENMRS_DB_ACCOUNT_* account of the instance
-#   OMRS_REPORTS_OPENMRS_PASSWORD  the OpenMRS user the reports log in as, OMRS_REPORTS_OPENMRS_USER
-#                                  (default reports-user)
-#   OMRS_JAVA_MEMORY_OPTS          OpenMRS's JVM memory options (optional)
-#   OMRS_BATCH_EXPORTS             false: don't run the nightly endTB exports (bahmni-batch, scheduled as on
-#                                  the server: /var/spool/cron/bahmni); default true
-#   OMRS_APACHE_ACCESS_LOG         true: Apache's access log in the container's log; default false
-#   TZ                             time zone
+# Env: the openmrs service's (OMRS_CONFIG_CONNECTION_*, OMRS_JAVA_MEMORY_OPTS, TZ) and the instance's
+# openmrs.env, where this image's own settings are runtime properties (OMRS_EXTRA_bahmni_*), as
+# Puppet's runtime_properties and pihx create pass them:
+#   OMRS_CONFIG_CONNECTION_SERVER/_DATABASE/_USERNAME/_PASSWORD  the openmrs database
+#   OMRS_EXTRA_bahmni_reports_db_password       the reports' own database (bahmni_reports): an
+#                                               OPENMRS_DB_ACCOUNT_* account of the instance, user
+#                                               OMRS_EXTRA_bahmni_reports_db_user (default reports-user)
+#   OMRS_EXTRA_bahmni_reports_openmrs_password  the OpenMRS user the reports log in as, user
+#                                               OMRS_EXTRA_bahmni_reports_openmrs_user (default reports-user)
+#   OMRS_EXTRA_bahmni_batch_exports             false: don't run the nightly endTB exports (bahmni-batch,
+#                                               scheduled as on the server: /var/spool/cron/bahmni); default true
+#   OMRS_EXTRA_bahmni_apache_access_log         true: Apache's access log in the container's log; default false
+#   OMRS_JAVA_MEMORY_OPTS                       OpenMRS's JVM memory options (optional)
+#   TZ                                          time zone
 set -u
 # UTF-8, as on the server (the reports' migrations run from here)
 export LANG=en_US.UTF-8
 
 need() { [ -n "${!1:-}" ] || { echo "ERROR: $1 is not set" >&2; exit 1; }; }
 for v in OMRS_CONFIG_CONNECTION_SERVER OMRS_CONFIG_CONNECTION_DATABASE OMRS_CONFIG_CONNECTION_USERNAME \
-         OMRS_CONFIG_CONNECTION_PASSWORD OMRS_REPORTS_DB_PASSWORD OMRS_REPORTS_OPENMRS_PASSWORD; do
+         OMRS_CONFIG_CONNECTION_PASSWORD OMRS_EXTRA_bahmni_reports_db_password OMRS_EXTRA_bahmni_reports_openmrs_password; do
   need "$v"
 done
-case "${OMRS_BATCH_EXPORTS:-true}" in
+case "${OMRS_EXTRA_bahmni_batch_exports:-true}" in
   true|false) ;;
-  *) echo "ERROR: OMRS_BATCH_EXPORTS must be true or false" >&2; exit 1 ;;
+  *) echo "ERROR: OMRS_EXTRA_bahmni_batch_exports must be true or false" >&2; exit 1 ;;
 esac
-case "${OMRS_APACHE_ACCESS_LOG:-false}" in
+case "${OMRS_EXTRA_bahmni_apache_access_log:-false}" in
   true|false) ;;
-  *) echo "ERROR: OMRS_APACHE_ACCESS_LOG must be true or false" >&2; exit 1 ;;
+  *) echo "ERROR: OMRS_EXTRA_bahmni_apache_access_log must be true or false" >&2; exit 1 ;;
 esac
 # The batch exports (their jar's own config) and prune-exports name the database openmrs
 if [ "$OMRS_CONFIG_CONNECTION_DATABASE" != openmrs ]; then
@@ -55,9 +58,9 @@ trap stop TERM INT
 
 export DB_HOST=$OMRS_CONFIG_CONNECTION_SERVER DB_NAME=$OMRS_CONFIG_CONNECTION_DATABASE
 export DB_USER=$OMRS_CONFIG_CONNECTION_USERNAME DB_PASSWORD=$OMRS_CONFIG_CONNECTION_PASSWORD
-export REPORTS_DB_USER=${OMRS_REPORTS_DB_USER:-reports-user} REPORTS_DB_PASSWORD=$OMRS_REPORTS_DB_PASSWORD
-export REPORTS_OPENMRS_USER=${OMRS_REPORTS_OPENMRS_USER:-reports-user}
-export REPORTS_OPENMRS_PASSWORD=$OMRS_REPORTS_OPENMRS_PASSWORD
+export REPORTS_DB_USER=${OMRS_EXTRA_bahmni_reports_db_user:-reports-user} REPORTS_DB_PASSWORD=$OMRS_EXTRA_bahmni_reports_db_password
+export REPORTS_OPENMRS_USER=${OMRS_EXTRA_bahmni_reports_openmrs_user:-reports-user}
+export REPORTS_OPENMRS_PASSWORD=$OMRS_EXTRA_bahmni_reports_openmrs_password
 
 # --- Credentials and settings into the config files (values via env, so perl needs no escaping)
 setline() { # <file> <key> <value>: replaces a key=value line's value with <value> as it is
@@ -217,9 +220,9 @@ service bahmni-reports start
 wait_for_modules || { echo "ERROR: OpenMRS's modules didn't start" >&2; exit 1; }
 echo "Legacy UI login page: HTTP $(http_code /openmrs/login.htm)"
 # Apache last: it answers the healthcheck, and nothing reaches OpenMRS through it while it's starting
-if [ "${OMRS_APACHE_ACCESS_LOG:-false}" = true ]; then
+if [ "${OMRS_EXTRA_bahmni_apache_access_log:-false}" = true ]; then
   echo 'OPTIONS="-D ACCESS_LOG"' > /etc/sysconfig/httpd
-  echo "Apache access log enabled (OMRS_APACHE_ACCESS_LOG=true)"
+  echo "Apache access log enabled (OMRS_EXTRA_bahmni_apache_access_log=true)"
 fi
 service httpd start
 # Apache's disk cache (site.conf) has no limit of its own
@@ -227,9 +230,9 @@ htcacheclean -d 60 -n -t -i -l 500M -p /var/cache/mod_proxy
 
 # Cron: logrotate (the Java services' console output, the batch exports' log) and, as scheduled on the
 # server, the nightly endTB exports
-if [ "${OMRS_BATCH_EXPORTS:-true}" = false ]; then
+if [ "${OMRS_EXTRA_bahmni_batch_exports:-true}" = false ]; then
   rm -f /var/spool/cron/bahmni
-  echo "Batch exports disabled (OMRS_BATCH_EXPORTS=false)"
+  echo "Batch exports disabled (OMRS_EXTRA_bahmni_batch_exports=false)"
 fi
 service crond start
 
