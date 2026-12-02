@@ -72,6 +72,19 @@ OMRS_EXTRA_bahmni_reports_openmrs_password='<password>'
 OPENMRS_DATA_BACKUP_EXCLUDES='bahmni_config bahmnicore.properties obscalculator ordertemplates encounterModifier patientMatchingAlgorithm elisFeedInterceptor bahmni/.OpenMRS/openmrs-runtime.properties bahmni/.OpenMRS/bahmnicore.properties bahmni/.OpenMRS/modules bahmni/.bahmni-reports/bahmni-reports.properties lucene'
 ```
 
+With Puppet, these settings are `service::openmrs`'s `runtime_properties` keys, which it writes as
+`OMRS_EXTRA_<key with . as _>`. A key that's misspelled is written under another name, which the image
+ignores, leaving the default, so use exactly these:
+
+| `runtime_properties` key | Env | Default |
+| --- | --- | --- |
+| `bahmni.reports.db.password` | `OMRS_EXTRA_bahmni_reports_db_password` | none: required |
+| `bahmni.reports.db.user` | `OMRS_EXTRA_bahmni_reports_db_user` | `reports-user` |
+| `bahmni.reports.openmrs.password` | `OMRS_EXTRA_bahmni_reports_openmrs_password` | none: required |
+| `bahmni.reports.openmrs.user` | `OMRS_EXTRA_bahmni_reports_openmrs_user` | `reports-user` |
+| `bahmni.batch.exports` | `OMRS_EXTRA_bahmni_batch_exports` | `true` |
+| `bahmni.apache.access.log` | `OMRS_EXTRA_bahmni_apache_access_log` | `false` |
+
 The image uses no PIH config (`OPENMRS_PIH_CONFIG` stays empty) and ignores the `openmrs` service's other
 OpenMRS settings (`OMRS_EXTRA_*` runtime properties other than its own, `OMRS_JAVA_SERVER_OPTS`,
 `OMRS_TRUSTED_PROXIES`, `create_tables`). The database user is whatever `openmrs-db.env` says

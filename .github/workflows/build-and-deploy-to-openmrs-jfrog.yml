@@ -27,8 +27,9 @@ jobs:
           mvn -B package
           docker build target/distro/web
 
+  # Only main publishes: latest is what the instance runs until a release is pinned.
   build-and-publish:
-    if: github.repository_owner == 'PIH' && github.event_name != 'pull_request'
+    if: github.repository_owner == 'PIH' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     concurrency:
       group: build-and-deploy-${{ github.ref }}
       cancel-in-progress: true
@@ -41,7 +42,7 @@ jobs:
     secrets: inherit
 
   scan:
-    if: github.repository_owner == 'PIH' && github.event_name != 'pull_request'
+    if: github.repository_owner == 'PIH' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build-and-publish
     uses: PIH/openmrs-contrib-distro-tools/.github/workflows/scan-docker-image.yml@main
     with:
