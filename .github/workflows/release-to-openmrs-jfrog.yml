@@ -1,0 +1,18 @@
+name: Release new version
+
+# Run by hand: releases the pom's version (tagged in git), pushes that image tag to Docker Hub, and moves main to the
+# next -SNAPSHOT, with openmrs-contrib-distro-tools' shared workflow. Then pin the tag in Puppet.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: PIH/openmrs-contrib-distro-tools/.github/workflows/release-to-openmrs-jfrog.yml@main
+    with:
+      image_name: partnersinhealth/kazakhstan-emr
+      docker_context: target/distro/web
+      platforms: linux/amd64
+    secrets: inherit

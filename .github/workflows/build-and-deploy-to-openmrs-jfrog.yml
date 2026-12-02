@@ -1,0 +1,50 @@
+name: Build and deploy
+
+# Pull requests build the image (Maven, Java 8, as the shared workflows). On main, openmrs-contrib-distro-tools'
+# shared workflow deploys the pom to PIH's JFrog repository and pushes the image to Docker Hub as
+# partnersinhealth/kazakhstan-emr, tagged latest and with the pom's version; then it's scanned. Nothing is deployed
+# to an instance: production runs a released tag, pinned in Puppet.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    if: github.repository_owner == 'PIH' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 8
+          cache: maven
+      # CI is set, so the ci profile skips Maven's image build: build it here, as the shared action would.
+      - name: Build
+        run: |
+          mvn -B package
+          docker build target/distro/web
+
+  build-and-publish:
+    if: github.repository_owner == 'PIH' && github.event_name != 'pull_request'
+    concurrency:
+      group: build-and-deploy-${{ github.ref }}
+      cancel-in-progress: true
+    uses: PIH/openmrs-contrib-distro-tools/.github/workflows/build-and-deploy-to-openmrs-jfrog.yml@main
+    with:
+      image_name: partnersinhealth/kazakhstan-emr
+      # A single-module build; CentOS 6 with an x64 JRE, so amd64 only
+      docker_context: target/distro/web
+      platforms: linux/amd64
+    secrets: inherit
+
+  scan:
+    if: github.repository_owner == 'PIH' && github.event_name != 'pull_request'
+    needs: build-and-publish
+    uses: PIH/openmrs-contrib-distro-tools/.github/workflows/scan-docker-image.yml@main
+    with:
+      image_name: partnersinhealth/kazakhstan-emr
+    permissions:
+      security-events: write
