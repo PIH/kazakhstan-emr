@@ -6,7 +6,7 @@
     <name>PIH Kazakhstan EMR</name>
     <description>The Kazakhstan EMR (Bahmni 0.89) as a Docker image</description>
     <url>https://github.com/PIH/kazakhstan-emr</url>
-    <version>1.0.0</version>
+    <version>1.1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <organization>
@@ -31,7 +31,7 @@
         <connection>scm:git:https://github.com/PIH/kazakhstan-emr.git</connection>
         <developerConnection>scm:git:https://github.com/PIH/kazakhstan-emr.git</developerConnection>
         <url>https://github.com/PIH/kazakhstan-emr</url>
-        <tag>1.0.0</tag>
+        <tag>HEAD</tag>
     </scm>
 
     <properties>
