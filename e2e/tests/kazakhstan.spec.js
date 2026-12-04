@@ -67,6 +67,15 @@ async function login(page, locale) {
   await page.waitForURL(/#\/dashboard/);
 }
 
+// Apache's redirects keep the scheme and port the browser used, behind a proxy that terminates TLS
+test('redirects stay on the site', async ({ request, baseURL }) => {
+  for (const [from, to] of [['/bahmni/home', '/bahmni/home/'], ['/home', '/bahmni/home/']]) {
+    const response = await request.get(from, { maxRedirects: 0 });
+    expect(response.status()).toBe(301);
+    expect(response.headers()['location']).toBe(new URL(baseURL).origin + to);
+  }
+});
+
 test('login shows the home tiles', async ({ page }) => {
   const errors = trackPageErrors(page);
   await login(page);
