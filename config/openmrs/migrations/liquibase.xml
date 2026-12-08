@@ -2557,11 +2557,7 @@
     </changeSet>
 
     <changeSet id="TASKS-538-202612081700" author="PIH">
-        <comment>
-            Stop the data integrity module's scheduled task (every 4 days). endTB's rules load every new-drug episode's
-            encounters and obs in one Hibernate session, which fills OpenMRS's heap and leaves it unresponsive; it
-            hasn't completed since 2020. The rules can still be run by hand.
-        </comment>
+        <comment>Stop the Data Integrity Task: its endTB rules run OpenMRS out of heap</comment>
         <sql>
             update scheduler_task_config set started = 0
             where schedulable_class = 'org.openmrs.module.dataintegrity.scheduler.DataIntegrityTask';

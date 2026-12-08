@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts the Kazakhstan EMR (Bahmni 0.89): sets the database and service credentials from env, makes
-# sure /openmrs/data has what it needs, runs the reports' and the site's migrations, then starts OpenMRS, Bahmni
+# sure /openmrs/data has what it needs, runs the reports' migrations, then starts OpenMRS, Bahmni
 # reports, once OpenMRS is up Apache on 8080, and cron. The services' log files go to the container's
 # log as they're written. Exits if OpenMRS or the reports stop.
 #
@@ -193,9 +193,7 @@ done
 reports_liquibase liquibase_bahmni_reports.xml bahmni_reports "$REPORTS_DB_USER" "$REPORTS_DB_PASSWORD" \
   || migrations_failed bahmni_reports
 
-# The site's migrations (bahmni_config's openmrs/migrations), as Bahmni's installer ran them on each install or
-# update (implementation-config's run-implementation-openmrs-liquibase.sh): before OpenMRS starts, with the
-# war's Liquibase. The server's database has those it ran; any new one runs on the next start.
+# The site's migrations, as Bahmni's installer ran them (run-implementation-openmrs-liquibase.sh)
 echo "Running the site's migrations"
 (cd /var/www/bahmni_config/openmrs/migrations \
   && /usr/java/default/bin/java -Dliquibase.databaseChangeLogTableName=liquibasechangelog \
