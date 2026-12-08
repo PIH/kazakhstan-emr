@@ -97,8 +97,9 @@ At each start the entrypoint runs the reports' migrations (as their package's in
 creates the `bahmni_reports` tables in a new database. If the search index is empty (a new volume or a
 restored dump), it clears `search.indexVersion`, so OpenMRS rebuilds the index.
 
-On running out of heap, OpenMRS and the reports write a heap dump to the container's `/tmp` and exit,
-so Docker restarts the container (`docker cp <container>:/tmp/java_pid<N>.hprof .` to retrieve it).
+On running out of heap, OpenMRS and the reports write a heap dump (`/tmp/openmrs.hprof`,
+`/tmp/bahmni-reports.hprof`; only the first, until it's deleted or the container recreated) and exit, so
+Docker restarts the container.
 
 ## Building
 
