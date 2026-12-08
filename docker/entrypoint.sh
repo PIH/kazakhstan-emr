@@ -112,7 +112,8 @@ fi
 
 # --- /openmrs/data: OpenMRS's application data directory (search index, complex obs, caches), with
 # /home/bahmni (documents, images, uploads, report outputs) in bahmni/
-mkdir -p /openmrs/data/bahmni /openmrs/data/lucene
+# heapdumps: for -XX:HeapDumpPath (OMRS_JAVA_MEMORY_OPTS), which writes only into a directory that exists
+mkdir -p /openmrs/data/bahmni /openmrs/data/lucene /openmrs/data/heapdumps
 # Bahmni's Groovy extensions, which it reads from the application data directory, are the site's config
 for d in obscalculator ordertemplates encounterModifier patientMatchingAlgorithm elisFeedInterceptor; do
   [ -L /openmrs/data/$d ] || rm -rf /openmrs/data/$d
@@ -163,6 +164,11 @@ if [ -z "$(ls -A /openmrs/data/lucene)" ]; then
   echo "Search index empty: clearing search.indexVersion, so OpenMRS rebuilds it"
   mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "DELETE FROM global_property WHERE property = 'search.indexVersion'"
 fi
+# The data integrity module's scheduled task (every 4 days in the server's database) runs endTB's rules,
+# which load every new-drug episode's encounters and obs in one Hibernate session: on the server's data
+# that's more than OpenMRS's heap, which it fills in under a minute, leaving OpenMRS unresponsive. It hasn't
+# completed since 2020. Stopped before OpenMRS starts, so its scheduler doesn't schedule it.
+mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "UPDATE scheduler_task_config SET started = 0 WHERE schedulable_class = 'org.openmrs.module.dataintegrity.scheduler.DataIntegrityTask' AND started = 1"
 unset MYSQL_PWD
 
 # The reports' migrations, as their package's install runs them (a new bahmni_reports database needs them)
