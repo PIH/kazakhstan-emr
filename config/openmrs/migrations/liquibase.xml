@@ -2559,14 +2559,6 @@
     <changeSet id="TASKS-538-202612081700" author="PIH">
         <comment>Stop the Data Integrity Task: its endTB rules run OpenMRS out of heap</comment>
         <sql>
-            update scheduler_task_config set started = 0
-            where schedulable_class = 'org.openmrs.module.dataintegrity.scheduler.DataIntegrityTask';
-        </sql>
-    </changeSet>
-
-    <changeSet id="TASKS-538-202612081745" author="PIH">
-        <comment>Also start_on_startup: OpenMRS's scheduler sets started again at startup</comment>
-        <sql>
             update scheduler_task_config set start_on_startup = 0, started = 0
             where schedulable_class = 'org.openmrs.module.dataintegrity.scheduler.DataIntegrityTask';
         </sql>
