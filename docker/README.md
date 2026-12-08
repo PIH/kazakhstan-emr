@@ -58,9 +58,6 @@ OPENMRS_DB_BACKUP_EXTRA_DATABASES='bahmni_reports'
 # openmrs.env
 OPENMRS_IMAGE_NAME='partnersinhealth/kazakhstan-emr'
 OPENMRS_MEMORY_LIMIT='6g'
-# OpenMRS's heap, and on running out of it a heap dump into the volume's heapdumps (left out of backups: it
-# holds patient data) and an exit, so the container restarts rather than staying up with OpenMRS unresponsive
-OPENMRS_JAVA_MEMORY_OPTS='-Xms512m -Xmx2g -XX:NewSize=128m -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/openmrs/data/heapdumps -XX:+ExitOnOutOfMemoryError'
 OMRS_EXTRA_bahmni_reports_db_password='<the reports account's password, as above>'
 # The OpenMRS user the reports log in as (reports-user), with its password in the database
 OMRS_EXTRA_bahmni_reports_openmrs_password='<password>'
@@ -72,7 +69,7 @@ OMRS_EXTRA_bahmni_reports_openmrs_password='<password>'
 # Optional: Apache's access log in the container's log (off: every page load is dozens of requests)
 # OMRS_EXTRA_bahmni_apache_access_log='true'
 # The nightly backup's excludes (see Backups)
-OPENMRS_DATA_BACKUP_EXCLUDES='bahmni_config bahmnicore.properties obscalculator ordertemplates encounterModifier patientMatchingAlgorithm elisFeedInterceptor bahmni/.OpenMRS/openmrs-runtime.properties bahmni/.OpenMRS/bahmnicore.properties bahmni/.OpenMRS/modules bahmni/.bahmni-reports/bahmni-reports.properties lucene heapdumps'
+OPENMRS_DATA_BACKUP_EXCLUDES='bahmni_config bahmnicore.properties obscalculator ordertemplates encounterModifier patientMatchingAlgorithm elisFeedInterceptor bahmni/.OpenMRS/openmrs-runtime.properties bahmni/.OpenMRS/bahmnicore.properties bahmni/.OpenMRS/modules bahmni/.bahmni-reports/bahmni-reports.properties lucene'
 ```
 
 With Puppet, these settings are `service::openmrs`'s `runtime_properties` keys, which it writes as
@@ -97,13 +94,10 @@ In production, Puppet writes these files: mirebalais-puppet's `kazakhstan` insta
 (`manifests/site.pp`).
 
 At each start the entrypoint runs the reports' migrations (as their package's install did), which
-creates the `bahmni_reports` tables in a new database. If the search index is empty (a new volume or a
-restored dump), it clears `search.indexVersion`, so OpenMRS rebuilds the index.
-
-It also stops the data integrity module's scheduled task (`Data Integrity Task`, every 4 days in the
-server's database) before OpenMRS starts. It runs endTB's data integrity rules, which load every new-drug
-episode's encounters and obs in one Hibernate session: on the server's data that fills a 2 GB heap in under a
-minute and leaves OpenMRS unresponsive, and the task hasn't completed since 2020.
+creates the `bahmni_reports` tables in a new database, and then the site's (`config/openmrs/migrations`),
+as Bahmni's installer did on each install or update: the server's database has those it ran, and a new
+one runs on the next start. If the search index is empty (a new volume or a restored dump), it clears
+`search.indexVersion`, so OpenMRS rebuilds the index.
 
 ## Building
 
@@ -193,8 +187,6 @@ nightly with it running: the `openmrs` and `bahmni_reports` databases in one dum
   `bahmni/.bahmni-reports/bahmni-reports.properties`;
 - `lucene`, the search index, which OpenMRS writes while the backup runs, and which the entrypoint
   has rebuilt when it's empty.
-- `heapdumps`, where the JVM writes a heap dump on running out of memory (`OPENMRS_JAVA_MEMORY_OPTS`,
-  above): one is the size of the heap, and holds patient data.
 
 A backup run restores with `initialize --from`, as the server's data does. After the first restore of
 the server's data, run `pihx <instance> backup` and check it succeeds: any other link in the server's

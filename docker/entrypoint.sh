@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts the Kazakhstan EMR (Bahmni 0.89): sets the database and service credentials from env, makes
-# sure /openmrs/data has what it needs, runs the reports' migrations, then starts OpenMRS, Bahmni
+# sure /openmrs/data has what it needs, runs the reports' and the site's migrations, then starts OpenMRS, Bahmni
 # reports, once OpenMRS is up Apache on 8080, and cron. The services' log files go to the container's
 # log as they're written. Exits if OpenMRS or the reports stop.
 #
@@ -112,8 +112,7 @@ fi
 
 # --- /openmrs/data: OpenMRS's application data directory (search index, complex obs, caches), with
 # /home/bahmni (documents, images, uploads, report outputs) in bahmni/
-# heapdumps: for -XX:HeapDumpPath (OMRS_JAVA_MEMORY_OPTS), which writes only into a directory that exists
-mkdir -p /openmrs/data/bahmni /openmrs/data/lucene /openmrs/data/heapdumps
+mkdir -p /openmrs/data/bahmni /openmrs/data/lucene
 # Bahmni's Groovy extensions, which it reads from the application data directory, are the site's config
 for d in obscalculator ordertemplates encounterModifier patientMatchingAlgorithm elisFeedInterceptor; do
   [ -L /openmrs/data/$d ] || rm -rf /openmrs/data/$d
@@ -164,11 +163,6 @@ if [ -z "$(ls -A /openmrs/data/lucene)" ]; then
   echo "Search index empty: clearing search.indexVersion, so OpenMRS rebuilds it"
   mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "DELETE FROM global_property WHERE property = 'search.indexVersion'"
 fi
-# The data integrity module's scheduled task (every 4 days in the server's database) runs endTB's rules,
-# which load every new-drug episode's encounters and obs in one Hibernate session: on the server's data
-# that's more than OpenMRS's heap, which it fills in under a minute, leaving OpenMRS unresponsive. It hasn't
-# completed since 2020. Stopped before OpenMRS starts, so its scheduler doesn't schedule it.
-mysql -h "$DB_HOST" -u "$DB_USER" "$DB_NAME" -e "UPDATE scheduler_task_config SET started = 0 WHERE schedulable_class = 'org.openmrs.module.dataintegrity.scheduler.DataIntegrityTask' AND started = 1"
 unset MYSQL_PWD
 
 # The reports' migrations, as their package's install runs them (a new bahmni_reports database needs them)
@@ -198,6 +192,22 @@ for i in $(seq 1 60); do
 done
 reports_liquibase liquibase_bahmni_reports.xml bahmni_reports "$REPORTS_DB_USER" "$REPORTS_DB_PASSWORD" \
   || migrations_failed bahmni_reports
+
+# The site's migrations (bahmni_config's openmrs/migrations), as Bahmni's installer ran them on each install or
+# update (implementation-config's run-implementation-openmrs-liquibase.sh): before OpenMRS starts, with the
+# war's Liquibase. The server's database has those it ran; any new one runs on the next start.
+echo "Running the site's migrations"
+(cd /var/www/bahmni_config/openmrs/migrations \
+  && /usr/java/default/bin/java -Dliquibase.databaseChangeLogTableName=liquibasechangelog \
+       -Dliquibase.databaseChangeLogLockTableName=liquibasechangeloglock -DschemaName="$DB_NAME" \
+       -jar /opt/openmrs/openmrs/WEB-INF/lib/liquibase-core-2.0.5.jar --driver=com.mysql.jdbc.Driver \
+       --classpath="$(ls /opt/openmrs/openmrs/WEB-INF/lib/mysql-connector-java-*.jar)" --changeLogFile=liquibase.xml \
+       --url="jdbc:mysql://$DB_HOST:3306/$DB_NAME" --username="$DB_USER" --password="$DB_PASSWORD" update) \
+  >> /bahmni_temp/logs/config-liquibase.log 2>&1 || {
+  echo "ERROR: the site's migrations failed:" >&2
+  grep -vE '^\s+at ' /bahmni_temp/logs/config-liquibase.log | tail -n 15 >&2
+  exit 1
+}
 
 # --- Logs: Apache writes to the container's log itself. The Java services, which run as bahmni and can't,
 # log to files (rotated by log4j, and logrotate for their console output and the batch exports'), shown in the
