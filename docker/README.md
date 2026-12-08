@@ -98,6 +98,10 @@ creates the `bahmni_reports` tables in a new database, and then the site's (`con
 If the search index is empty (a new volume or a restored dump), it clears `search.indexVersion`, so
 OpenMRS rebuilds the index.
 
+On running out of heap, OpenMRS and the reports write a heap dump (`/tmp/openmrs.hprof`,
+`/tmp/bahmni-reports.hprof`; only the first, until it's deleted or the container recreated) and exit, so
+Docker restarts the container.
+
 ## Building
 
 ```bash
