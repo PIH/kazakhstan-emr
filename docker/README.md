@@ -94,8 +94,9 @@ In production, Puppet writes these files: mirebalais-puppet's `kazakhstan` insta
 (`manifests/site.pp`).
 
 At each start the entrypoint runs the reports' migrations (as their package's install did), which
-creates the `bahmni_reports` tables in a new database. If the search index is empty (a new volume or a
-restored dump), it clears `search.indexVersion`, so OpenMRS rebuilds the index.
+creates the `bahmni_reports` tables in a new database, and then the site's (`config/openmrs/migrations`).
+If the search index is empty (a new volume or a restored dump), it clears `search.indexVersion`, so
+OpenMRS rebuilds the index.
 
 ## Building
 

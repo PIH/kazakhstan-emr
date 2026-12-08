@@ -193,6 +193,20 @@ done
 reports_liquibase liquibase_bahmni_reports.xml bahmni_reports "$REPORTS_DB_USER" "$REPORTS_DB_PASSWORD" \
   || migrations_failed bahmni_reports
 
+# The site's migrations, as Bahmni's installer ran them (run-implementation-openmrs-liquibase.sh)
+echo "Running the site's migrations"
+(cd /var/www/bahmni_config/openmrs/migrations \
+  && /usr/java/default/bin/java -Dliquibase.databaseChangeLogTableName=liquibasechangelog \
+       -Dliquibase.databaseChangeLogLockTableName=liquibasechangeloglock -DschemaName="$DB_NAME" \
+       -jar /opt/openmrs/openmrs/WEB-INF/lib/liquibase-core-2.0.5.jar --driver=com.mysql.jdbc.Driver \
+       --classpath="$(ls /opt/openmrs/openmrs/WEB-INF/lib/mysql-connector-java-*.jar)" --changeLogFile=liquibase.xml \
+       --url="jdbc:mysql://$DB_HOST:3306/$DB_NAME" --username="$DB_USER" --password="$DB_PASSWORD" update) \
+  >> /bahmni_temp/logs/config-liquibase.log 2>&1 || {
+  echo "ERROR: the site's migrations failed:" >&2
+  grep -vE '^\s+at ' /bahmni_temp/logs/config-liquibase.log | tail -n 15 >&2
+  exit 1
+}
+
 # --- Logs: Apache writes to the container's log itself. The Java services, which run as bahmni and can't,
 # log to files (rotated by log4j, and logrotate for their console output and the batch exports'), shown in the
 # container's log from
